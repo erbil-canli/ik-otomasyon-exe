@@ -3384,5 +3384,132 @@ ${monthLabel} dönemine ait BELBİM (Kişiselleştirilmiş İstanbulkart) gelme 
 
     initApp();
   </script>
+<!-- SMTP AYARLARI PANELİ -->
+<div id="smtp-settings-box" class="p-4 rounded-xl border border-slate-200 bg-white space-y-3">
+  <div class="flex items-center justify-between">
+    <h3 class="font-semibold text-slate-800">SMTP E-posta Ayarları</h3>
+    <span id="smtp-status-badge" class="text-xs px-2 py-1 rounded bg-slate-100 text-slate-600">Yapılandırılmadı</span>
+  </div>
+
+  <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
+    <div>
+      <label class="block text-slate-600 mb-1">SMTP Sunucu (Host)</label>
+      <input id="smtp-host" type="text" placeholder="smtp.kurum.edu.tr" class="w-full border rounded-lg px-3 py-2">
+    </div>
+    <div>
+      <label class="block text-slate-600 mb-1">Port</label>
+      <input id="smtp-port" type="number" placeholder="587" class="w-full border rounded-lg px-3 py-2">
+    </div>
+    <div>
+      <label class="block text-slate-600 mb-1">Güvenlik Tipi</label>
+      <select id="smtp-security" class="w-full border rounded-lg px-3 py-2">
+        <option value="STARTTLS">STARTTLS (587)</option>
+        <option value="SSL">SSL / TLS (465)</option>
+        <option value="NONE">Şifresiz (25)</option>
+      </select>
+    </div>
+    <div>
+      <label class="block text-slate-600 mb-1">Kullanıcı Adı / Gönderen E-posta</label>
+      <input id="smtp-user" type="text" placeholder="ad.soyad@kurum.edu.tr" class="w-full border rounded-lg px-3 py-2">
+    </div>
+    <div>
+      <label class="block text-slate-600 mb-1">Şifre / Uygulama Şifresi</label>
+      <input id="smtp-pass" type="password" placeholder="••••••••" class="w-full border rounded-lg px-3 py-2">
+    </div>
+    <div>
+      <label class="block text-slate-600 mb-1">Gönderen Adı (Opsiyonel)</label>
+      <input id="smtp-from-name" type="text" placeholder="İK / Birim Otomasyonu" class="w-full border rounded-lg px-3 py-2">
+    </div>
+  </div>
+
+  <div class="flex flex-wrap gap-2 pt-2">
+    <button type="button" onclick="saveSmtpConfig()" class="px-4 py-2 rounded-lg bg-slate-800 text-white text-sm hover:bg-slate-900">
+      Ayarları Kaydet
+    </button>
+    <button type="button" onclick="testSmtpConnection()" class="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm hover:bg-slate-50">
+      Bağlantıyı Test Et
+    </button>
+  </div>
+  <p id="smtp-feedback" class="text-xs text-slate-600"></p>
+</div>
+
+<script>
+const SMTP_STORAGE_KEY = 'ik_otomasyon_smtp_config_v1';
+
+function getSmtpConfig() {
+  try {
+    return JSON.parse(localStorage.getItem(SMTP_STORAGE_KEY) || '{}');
+  } catch {
+    return {};
+  }
+}
+
+function loadSmtpConfigToUI() {
+  const cfg = getSmtpConfig();
+  if (!cfg || Object.keys(cfg).length === 0) return;
+  document.getElementById('smtp-host').value = cfg.host || '';
+  document.getElementById('smtp-port').value = cfg.port || 587;
+  document.getElementById('smtp-security').value = cfg.security || 'STARTTLS';
+  document.getElementById('smtp-user').value = cfg.user || '';
+  document.getElementById('smtp-pass').value = cfg.password || '';
+  document.getElementById('smtp-from-name').value = cfg.fromName || '';
+  if (cfg.host && cfg.user) {
+    const badge = document.getElementById('smtp-status-badge');
+    badge.textContent = 'Kayıtlı';
+    badge.className = 'text-xs px-2 py-1 rounded bg-emerald-100 text-emerald-700';
+  }
+}
+
+function saveSmtpConfig() {
+  const cfg = {
+    host: document.getElementById('smtp-host').value.trim(),
+    port: parseInt(document.getElementById('smtp-port').value, 10) || 587,
+    security: document.getElementById('smtp-security').value,
+    user: document.getElementById('smtp-user').value.trim(),
+    password: document.getElementById('smtp-pass').value,
+    fromName: document.getElementById('smtp-from-name').value.trim()
+  };
+  localStorage.setItem(SMTP_STORAGE_KEY, JSON.stringify(cfg));
+  loadSmtpConfigToUI();
+  setSmtpFeedback('SMTP ayarları kaydedildi.', 'text-emerald-700');
+}
+
+function setSmtpFeedback(msg, cls = 'text-slate-600') {
+  const el = document.getElementById('smtp-feedback');
+  if (el) {
+    el.textContent = msg;
+    el.className = `text-xs ${cls}`;
+  }
+}
+
+async function testSmtpConnection() {
+  const cfg = getSmtpConfig();
+  if (!window.pywebview || !window.pywebview.api) {
+    setSmtpFeedback('SMTP testi yalnızca .exe / PyWebView penceresinde çalışır.', 'text-amber-700');
+    return;
+  }
+  setSmtpFeedback('SMTP sunucusuna bağlanılıyor...', 'text-slate-600');
+  const res = await window.pywebview.api.test_smtp(cfg);
+  setSmtpFeedback(res.message, res.ok ? 'text-emerald-700' : 'text-red-600');
+}
+
+async function sendMailViaSmtp({ to, cc = '', subject, bodyText, attachments = [] }) {
+  const cfg = getSmtpConfig();
+  if (!cfg.host || !cfg.user) {
+    return { ok: false, message: 'Önce SMTP ayarlarını kaydedin.' };
+  }
+  if (!window.pywebview || !window.pywebview.api) {
+    return { ok: false, message: 'PyWebView API bulunamadı.' };
+  }
+  return await window.pywebview.api.send_email(cfg, {
+    to,
+    cc,
+    subject,
+    body: bodyText,
+    attachments
+  });
+}
+
+document.addEventListener('DOMContentLoaded', loadSmtpConfigToUI);
 </body>
 </html>
